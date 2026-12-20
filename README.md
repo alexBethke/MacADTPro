@@ -1,6 +1,6 @@
 # MacADTPro
 
-MacADTPro 0.1 is a native classic Macintosh host for transferring Apple II disk
+MacADTPro 0.2 is a native classic Macintosh host for transferring Apple II disk
 images with the ADTPro 2.1.0 Wide protocol. It is built with Retro68 and targets
 68020-or-newer Macs running System 7.0 or later.
 
@@ -12,7 +12,9 @@ The application currently provides:
 - a browser for disk images stored beside the application;
 - ADTPro directory, image-size, Mac-to-Apple-II download, and Apple-II-to-Mac
   upload commands;
-- ProDOS-order `.po` images and DOS-order `.dsk`/`.do` images;
+- ProDOS-order `.po` images, DOS-order `.dsk`/`.do` images, and standard
+  140 KB `.woz` downloads;
+- a File-menu command to convert a selected standard `.woz` image to `.dsk`;
 - an in-memory serial bootstrap for the bundled ADTPro 2.1.0 Apple II client;
 - persistent serial preferences; and
 - transfer status, retry details, and serial diagnostics.
@@ -30,7 +32,7 @@ cmake --build build
 The build produces:
 
 - `build/MacADTPro.dsk`: development emulator/transfer disk image;
-- `build/MacADTPro-0.1.dsk`: versioned release disk with the application and a
+- `build/MacADTPro-0.2.dsk`: versioned release disk with the application and a
   Read Me; and
 - `build/disks/ADTPRO-2.1.0.DSK`: the bundled ADTPro boot-disk image.
 
@@ -88,7 +90,8 @@ after five minutes without serial activity.
 The main window is fixed at 380 by 304 pixels so it fits a 512 by 384 display.
 Its image list is scrollable and shows up to 128 HFS catalog entries. The Apple
 II client receives directory pages of 18 files with wildcard filtering.
-Subdirectories are omitted.
+Subdirectories are omitted. Click the circled-arrow button beside the list
+heading to rescan the `disks` folder after adding or removing files.
 
 ## Image formats
 
@@ -106,15 +109,38 @@ Download source images are opened read-only. `.po` files must contain complete
 conventional 35-track floppy image is 143360 bytes, although other complete-track
 sizes are accepted.
 
-2IMG, nibble images, partial-track DOS images, and directory changes are not
-supported.
+`.woz` files in WOZ1 or WOZ2 format can be sent to the Apple II when they
+contain a standard 35-track, 16-sector, 5.25-inch disk. MacADTPro decodes the
+Disk II bitstream into 280 ProDOS blocks without modifying the source. It checks
+the file CRC32 when present, address checksums, data checksums, and all 560
+sectors before starting a transfer. This initial validation can take longer than
+opening a sector image. Track data is then decoded and cached one track at a time.
+
+WOZ support transfers sector contents only. It cannot preserve copy protection,
+weak bits, track timing, or quarter-track data. Protected images may fail
+validation or produce a disk that does not run. 13-sector, 3.5-inch, extended-track,
+flux-based WOZ images, and tracks larger than 8192 bytes of bitstream are not
+supported. Apple-II-to-Mac uploads continue to produce `.dsk`/`.do` or `.po`
+files; WOZ creation is not supported.
+
+To make a DOS-order sector image, select a `.woz` file in the MacADTPro disk
+list, disconnect if necessary, and choose **File > Convert selected WOZ to
+DSK...**. The result is saved beside the source in `disks` with a `.dsk`
+extension. MacADTPro refuses to overwrite an existing destination and removes
+an incomplete conversion. Conversion requires the same complete 35-track,
+16-sector input as WOZ download; it cannot turn a protected recording into a
+working `.dsk` file.
+
+2IMG, raw `.nib` images, partial-track DOS images, and directory changes are not
+supported. The WOZ reader follows the [WOZ1](https://applesaucefdc.com/woz/reference1/)
+and [WOZ2](https://applesaucefdc.com/woz/reference2/) specifications.
 
 ## Transfer behavior
 
 The transfer engine streams data rather than loading an entire image into
 memory. It honors the Apple II client's requested packet size up to 40 blocks,
 splits packets at 40-block boundaries, and sends a smaller final packet when
-needed. DOS-order conversion is also performed one track at a time.
+needed. DOS-order conversion and WOZ decoding are also performed one track at a time.
 
 Wide envelopes, payload XOR checksums, compressed packets, and CRC-CCITT values
 are validated or generated with bounded buffers. The Apple II's ACK for the
@@ -182,7 +208,9 @@ Unmodified upstream asset SHA-256 checksums:
 Portable tests cover Wide parsing and encoding, comparison against code derived
 from ADTPro 2.1.0, DOS/ProDOS sector ordering, image sizing, transfer state and
 retry behavior, upload packet decoding and CRC validation, and the
-preferences-file format. Example commands:
+preferences-file format. WOZ tests cover both container versions, all 280 blocks,
+bitstream wraparound, checksums, malformed input, and image-reader integration.
+Example commands:
 
 ```sh
 mkdir -p build/tests
@@ -210,6 +238,25 @@ The transfer regression suite includes a complete 280-block image with a
 client-requested packet size of ten blocks. Wide encoder fixtures cover zero,
 mixed, and trailing-zero data at packet sizes 1, 2, 10, 17, and 40 blocks.
 
+Run the WOZ parser and image-reader tests with generated fixtures:
+
+```sh
+cc -std=c99 -Wall -Wextra -Isrc \
+  tests/woz_test.c src/woz.c -o build/tests/woz_test
+cc -std=c99 -Wall -Wextra -Itests/image_stubs -Itests/mac_stubs -Isrc \
+  tests/image_test.c src/image.c src/image_size.c src/disk_order.c src/woz.c \
+  -o build/tests/image_test
+python3 tests/woz_test.py build/tests/woz_test build/tests/image_test
+
+cc -std=c99 -Wall -Wextra -Itests/convert_stubs -Itests/mac_stubs -Isrc \
+  tests/convert_test.c src/convert.c -o build/tests/convert_test
+./build/tests/convert_test
+
+cc -std=c99 -Wall -Wextra -Itests/directory_stubs -Itests/mac_stubs -Isrc \
+  tests/directory_test.c src/directory.c -o build/tests/directory_test
+./build/tests/directory_test
+```
+
 ## Current limitations and validation
 
 The implementation and portable regression tests pass, and the application
@@ -221,7 +268,7 @@ bootstrap sequence.
 The following are intentionally outside the current feature set:
 
 - upload overwrite confirmation (existing files are currently always refused);
-- 2IMG, nibble, and other image containers;
+- 2IMG, raw nibble images, and WOZ layouts outside the standard 140 KB format;
 - custom image folders and subdirectory navigation;
 - arbitrary serial framing or speeds above 19200; and
 - file-based diagnostic logging.

@@ -1,0 +1,1 @@
+/* No device calls needed by the image reader. */

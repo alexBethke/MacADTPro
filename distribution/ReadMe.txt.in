@@ -10,11 +10,18 @@ Quick start
 
 1. Put disk images in a folder named "disks" beside MacADTPro. The application
    creates this folder automatically when it first starts.
+   Click the circled-arrow button beside the disk list to refresh it after
+   adding or removing images.
 2. Open File > Preferences and select the Macintosh serial port, transfer
    speed, and cable type.
 3. Click Connect, then use Send or Receive in the ADTPro client on the Apple II.
 
 Supported images are ProDOS-order .po files and DOS-order .dsk or .do files.
+Standard 35-track, 16-sector 140 KB WOZ1/WOZ2 files can also be sent to the
+Apple II. WOZ transfers sector contents; copy protection, flux data, 13-sector
+and 3.5-inch disks are not supported. Uploads are saved as .dsk/.do or .po.
+Select a standard WOZ file in the list and use File > Convert selected WOZ to
+DSK to create a separate .dsk image. Protected WOZ files cannot be converted.
 The Macintosh and Apple II must use the same baud rate.
 
 The Bootstrap menu can load the bundled ADTPro 2.1.0 client into Apple II

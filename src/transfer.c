@@ -128,16 +128,33 @@ OSErr transferCommand(ImageTransfer *t, SerialConnection *s,
     error = transferCancel(t);
     if (error) return error;
     reply[0] = reply[1] = 0;
-    reply[2] = requestName(p, name, &end) ? 2 : imageOpen(folder, name, &t->image);
+    {
+        OSErr nameError = requestName(p, name, &end);
+        reply[2] = nameError ? 2 : imageOpen(folder, name, &t->image);
+        if (nameError)
+            strcpy(t->message, "Selected directory row is no longer available (status 2).");
+        else if (reply[2] == 2 && t->image.openError)
+            snprintf(t->message, sizeof(t->message),
+                     "Mac file error %d while opening image (status 2).",
+                     t->image.openError);
+        else if (reply[2] == 2)
+            strcpy(t->message, "Cannot open selected image (status 2).");
+    }
     if (p->command == 0xda) {
         if (!reply[2]) { reply[0] = t->image.blocks; reply[1] = t->image.blocks >> 8; }
-        snprintf(t->message, sizeof(t->message), "Image size query: %u blocks, status %u.", t->image.blocks, reply[2]);
+        if (reply[2] == 4)
+            snprintf(t->message, sizeof(t->message),
+                     "Selected image is not a supported sector image (status 4).");
+        else if (!reply[2])
+            snprintf(t->message, sizeof(t->message), "Image size query: %u blocks, status 0.",
+                     t->image.blocks);
         error = transferCancel(t);
         return error ? error : serialSend(s, reply, 3);
     }
     if (!reply[2] && (end + 2 != p->length || !p->payload[end + 1] || p->payload[end + 1] > 40)) reply[2] = 4;
     if (reply[2]) {
-        snprintf(t->message, sizeof(t->message), "Cannot send image (status %u). Use block-aligned .po or full-track .dsk/.do.", reply[2]);
+        if (reply[2] == 4)
+            strcpy(t->message, "Selected image is not a supported sector image (status 4).");
         error = transferCancel(t);
         return error ? error : serialSend(s, reply + 2, 1);
     }

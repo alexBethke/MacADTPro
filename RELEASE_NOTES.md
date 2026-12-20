@@ -1,9 +1,25 @@
-# MacADTPro 0.1
+# MacADTPro 0.2
 
-MacADTPro 0.1 is the initial release of a native classic Macintosh host for
-transferring Apple II disk images with the ADTPro 2.1.0 Wide protocol.
+MacADTPro 0.2 adds read-only support for standard 140 KB WOZ1/WOZ2 images to
+the native classic Macintosh host for transferring Apple II disk images with
+the ADTPro 2.1.0 Wide protocol.
 
-## Highlights
+## New in 0.2
+
+- Send standard 140 KB WOZ1/WOZ2 images, with file and sector validation
+  before transfer. WOZ downloads decode sector contents without preserving
+  copy protection or track timing.
+- Convert a selected standard WOZ image into a separate DOS-order `.dsk`
+  file using the File menu. Existing files are never overwritten.
+- Refresh the disk list with the circled-arrow button beside its heading.
+- Reopen the Apple II directory chooser after a rejected image without a false
+  "NO FILES" result, and select files correctly from cached directory pages.
+- Keep image-rejection details visible when the directory chooser returns,
+  including unavailable selections and Macintosh file errors.
+- Set Finder bundle metadata on the development disk as well as the release
+  disk so the application icon is recognized.
+
+## Included features
 
 - Send disk images from a Macintosh to an Apple II and receive images from an
   Apple II onto the Macintosh.
@@ -45,7 +61,9 @@ as a locked HFS disk image.
 
 - End-to-end validation on physical Macintosh and Apple II hardware is still
   recommended for each serial port, cable profile, and transfer speed.
-- 2IMG, nibble images, partial-track DOS images, custom image folders, and
+- Protected, flux-based, 13-sector, 3.5-inch and extended-track WOZ images
+  cannot be transferred faithfully. WOZ uploads are not supported.
+- 2IMG, raw nibble images, partial-track DOS images, custom image folders, and
   subdirectory navigation are not supported.
 - Uploads will not overwrite an existing destination image.
 - File-based diagnostic logging and arbitrary serial framing are not included.
@@ -56,4 +74,4 @@ MacADTPro is free software distributed under the GPL-2.0-or-later license. If
 you would like to support its continued development, voluntary contributions
 are welcome via [PayPal](https://paypal.me/Bethke918).
 
-Thank you for trying the first release of MacADTPro. Apple ][ forever.
+Thank you for trying MacADTPro. Apple ][ forever.

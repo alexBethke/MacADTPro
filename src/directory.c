@@ -7,9 +7,10 @@
 #include <Errors.h>
 #include <string.h>
 #include <ctype.h>
-static unsigned char displayedNames[18][32];
-static unsigned short displayedPage;
-static unsigned displayedCount;
+/* The Apple II caches earlier directory pages, so a selected row may come
+   from a page other than the most recently requested one. */
+static unsigned char displayedNames[20][18][32];
+static unsigned char displayedCount[20];
 
 OSErr directoryFolderItems(const ImageFolder *folder, unsigned char names[][32],
                            unsigned maxNames, unsigned *count, Boolean *more)
@@ -43,8 +44,8 @@ OSErr directorySelection(unsigned char clientPage, unsigned char clientRow, unsi
     unsigned row;
     if (!clientPage || clientRow < 3) return paramErr;
     row = clientRow - 3;
-    if (clientPage - 1 != displayedPage || row >= displayedCount) return paramErr;
-    memcpy(name, displayedNames[row], 32);
+    if (clientPage > 20 || row >= displayedCount[clientPage - 1]) return paramErr;
+    memcpy(name, displayedNames[clientPage - 1][row], 32);
     return noErr;
 }
 
@@ -74,10 +75,17 @@ OSErr directoryPage(const ImageFolder *folder, const unsigned char *request,
     const char *heading = "DIRECTORY OF: DISKS\r\r----------------------------------------";
     if (length < 2 || length > 256 || request[length - 2] != 0) return paramErr;
     *number = request[length - 1];
-    displayedPage = *number;
-    displayedCount = 0;
+    if (*number >= 20) return paramErr;
+    if (!*number) memset(displayedCount, 0, sizeof(displayedCount));
+    displayedCount[*number] = 0;
     start = (long)*number * 18;
-    for (j = 0; j < (unsigned)length - 2; ++j) pattern[j] = request[j] & 0x7f;
+    /* After an indexed selection is rejected, ADTPro 2.1.0 calls DIR1
+       without clearing IN_BUF. Its selector is not a filename filter. */
+    if (length == 5 && request[0] == 1 && request[3] == 0)
+        j = 0;
+    else
+        for (j = 0; j < (unsigned)length - 2; ++j)
+            pattern[j] = request[j] & 0x7f;
     pattern[j] = 0;
     if (!pattern[0]) strcpy(pattern, "*");
     memset(page, 0, 1024);
@@ -99,8 +107,8 @@ OSErr directoryPage(const ImageFolder *folder, const unsigned char *request,
         if (matching++ < start) continue;
         if (rows == 18) { page[offset + 1] = 1; break; }
         memcpy(page + offset, filename, name[0]); offset += name[0];
-        memcpy(displayedNames[rows], name, name[0] + 1);
-        displayedCount = rows + 1;
+        memcpy(displayedNames[*number][rows], name, name[0] + 1);
+        displayedCount[*number] = rows + 1;
         page[offset++] = '\r'; ++rows;
     }
     if (!rows) memcpy(page + offset, "NO FILES", 8);

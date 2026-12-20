@@ -1,0 +1,1 @@
+#define smSystemScript 0

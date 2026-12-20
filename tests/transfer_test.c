@@ -7,6 +7,8 @@ static unsigned long ticks;
 static unsigned sends;
 static OSErr closeFailure;
 static unsigned short mockBlocks = 45;
+static unsigned char mockOpenStatus;
+static int mockSelectionFailure;
 static int sparseImage;
 static long sentLength;
 static unsigned char sent[40970];
@@ -14,7 +16,7 @@ static unsigned short readStart, readBlocks;
 unsigned long TickCount(void) { return ticks; }
 OSErr imageClose(DiskImage *image) { if (closeFailure) return closeFailure; image->ref = 0; return 0; }
 unsigned char imageOpen(const ImageFolder *folder, const unsigned char *name, DiskImage *image)
-{ (void)folder; assert(name[0] == 7); image->ref = 1; image->blocks = mockBlocks; return 0; }
+{ (void)folder; assert(name[0] == 7); if (mockOpenStatus) return mockOpenStatus; image->ref = 1; image->blocks = mockBlocks; return 0; }
 OSErr imageRead(DiskImage *image, unsigned short start, unsigned short blocks, unsigned char *data)
 {
     assert(image->ref); readStart = start; readBlocks = blocks;
@@ -25,7 +27,7 @@ OSErr imageRead(DiskImage *image, unsigned short start, unsigned short blocks, u
     return 0;
 }
 OSErr directorySelection(unsigned char page, unsigned char row, unsigned char *name)
-{ (void)page; (void)row; memcpy(name, "\7test.po", 8); return 0; }
+{ (void)page; (void)row; if (mockSelectionFailure) return -50; memcpy(name, "\7test.po", 8); return 0; }
 OSErr serialSend(SerialConnection *serial, const unsigned char *bytes, long count)
 { (void)serial; assert(count > 0 && count <= (long)sizeof(sent)); memcpy(sent, bytes, count); sentLength = count; ++sends; return 0; }
 
@@ -289,6 +291,19 @@ int main(void)
         unsigned previousSends = sends;
         assert(!transferPoll(&t, &s) && sends == previousSends);
     }
+    p.command = 0xda; p.length = 8; memcpy(p.payload, "test.po", 8);
+    for (mockOpenStatus = 2; mockOpenStatus <= 4; mockOpenStatus += 2) {
+        assert(!transferCommand(&t, &s, &folder, &p, &handled));
+        assert(handled && sentLength == 3 && sent[2] == mockOpenStatus);
+        assert(strstr(t.message, mockOpenStatus == 2 ? "Cannot open" : "not a supported"));
+    }
+    mockOpenStatus = 0;
+    mockSelectionFailure = 1;
+    p.payload[0] = 1; p.payload[1] = 1; p.payload[2] = 3; p.payload[3] = 0;
+    p.length = 4;
+    assert(!transferCommand(&t, &s, &folder, &p, &handled));
+    assert(handled && sent[2] == 2 && strstr(t.message, "directory row"));
+    mockSelectionFailure = 0;
     puts("Full-image empty tails decode correctly for all 40 packet sizes; final ACK completes block 280 without padding");
     puts("Image transfer state tests passed");
     return 0;

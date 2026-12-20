@@ -23,6 +23,7 @@
 #include "preferences.h"
 #include "version.h"
 #include "upload.h"
+#include "convert.h"
 
 typedef struct {
     short printerPort;
@@ -37,13 +38,15 @@ enum {
     kFileMenu = 129,
     kBootstrapMenu = 130,
     kAboutItem = 1,
-    kPreferencesItem = 1,
-    kQuitItem = 3,
+    kConvertItem = 1,
+    kPreferencesItem = 3,
+    kQuitItem = 5,
     kMenuNone = 0,
     kMenuQuit = 1,
     kMenuPreferences = 2,
     kMenuBootstrap = 3,
-    kMenuAbout = 4
+    kMenuAbout = 4,
+    kMenuConvert = 5
 };
 
 enum { kVisibleFiles = 128 };
@@ -96,6 +99,33 @@ static pascal void drawDefaultButton(DialogPtr dialog, short item)
     PenSize(3, 3);
     FrameRoundRect(&bounds, 16, 16);
     PenNormal();
+}
+
+static pascal void drawRefreshButton(DialogPtr dialog, short item)
+{
+    short type;
+    Handle handle;
+    Rect bounds, arrow;
+    GetDialogItem(dialog, item, &type, &handle, &bounds);
+    SetPort((GrafPtr)dialog);
+    PenNormal();
+    FrameRoundRect(&bounds, 6, 6);
+    arrow = bounds;
+    InsetRect(&arrow, 6, 3);
+    FrameArc(&arrow, 55, 295);
+    MoveTo(arrow.right - 1, arrow.top + 3);
+    LineTo(arrow.right - 1, arrow.top + 8);
+    MoveTo(arrow.right - 1, arrow.top + 3);
+    LineTo(arrow.right - 6, arrow.top + 3);
+}
+
+static void installRefreshButton(DialogPtr dialog)
+{
+    short type;
+    Handle handle;
+    Rect bounds;
+    GetDialogItem(dialog, 19, &type, &handle, &bounds);
+    SetDialogItem(dialog, 19, userItem, (Handle)NewUserItemUPP(drawRefreshButton), &bounds);
 }
 
 static void installDefaultButton(DialogPtr dialog, short frameItem)
@@ -187,6 +217,7 @@ static short handleMenu(long choice)
     short item = (short)choice;
     short action = kMenuNone;
     if (menu == kAppleMenu && item == kAboutItem) action = kMenuAbout;
+    else if (menu == kFileMenu && item == kConvertItem) action = kMenuConvert;
     else if (menu == kFileMenu && item == kPreferencesItem) action = kMenuPreferences;
     else if (menu == kFileMenu && item == kQuitItem) action = kMenuQuit;
     else if (menu == kBootstrapMenu && item == 1) action = kMenuBootstrap;
@@ -691,6 +722,7 @@ int main(void)
     dialog = GetNewDialog(128, 0, (WindowPtr)-1);
     if (!dialog) return 1;
     installDefaultButton(dialog, 18);
+    installRefreshButton(dialog);
     initStatusDrawing(dialog, &config);
     SetPort((GrafPtr)dialog);
     drawRainbow(dialog, &config);
@@ -803,6 +835,30 @@ int main(void)
                     SystemClick(&event, clickedWindow);
                     dispatchDialog = false;
                 }
+                if (part == inContent && clickedWindow == (WindowPtr)dialog) {
+                    short type;
+                    Handle handle;
+                    Rect bounds;
+                    Point local = event.where;
+                    SetPort((GrafPtr)dialog);
+                    GlobalToLocal(&local);
+                    GetDialogItem(dialog, 19, &type, &handle, &bounds);
+                    if (PtInRect(local, &bounds)) {
+                        if (folderError)
+                            setText(dialog, 12, "The disks folder is unavailable.", &config);
+                        else {
+                            error = refreshFolderList(dialog, &config.imageFolder);
+                            if (error)
+                                sprintf(status, "Cannot refresh disks folder (Mac error %d).", error);
+                            else
+                                sprintf(status, "Disk list refreshed: %u item%s%s.",
+                                        folderNameCount, folderNameCount == 1 ? "" : "s",
+                                        folderHasMore ? " (more not shown)" : "");
+                            setText(dialog, 12, status, &config);
+                        }
+                        dispatchDialog = false;
+                    }
+                }
                 if (part == inContent && clickedWindow == (WindowPtr)dialog && connected) {
                     short type;
                     Handle handle;
@@ -892,6 +948,37 @@ int main(void)
             about = 0;
         }
         if (menuAction == kMenuQuit) quitRequested = true;
+        if (menuAction == kMenuConvert) {
+            Cell selected;
+            unsigned char destination[32];
+            OSErr conversionError;
+            int conversionResult;
+            selected.h = selected.v = 0;
+            if (folderError)
+                setText(dialog, 12, "The disks folder is unavailable.", &config);
+            else if (connected)
+                setText(dialog, 12, "Disconnect before converting a WOZ file.", &config);
+            else if (!folderList || !LGetSelect(true, &selected, folderList) ||
+                     selected.v < 0 || (unsigned)selected.v >= folderNameCount)
+                setText(dialog, 12, "Select a WOZ file in the disk list first.", &config);
+            else {
+                setText(dialog, 12, "Converting selected WOZ file...", &config);
+                conversionResult = convertWozToDsk(&config.imageFolder,
+                    folderNames[selected.v], destination, &conversionError);
+                if (!conversionResult) {
+                    error = refreshFolderList(dialog, &config.imageFolder);
+                    if (error) sprintf(status, "Converted, but cannot refresh list (Mac error %d).", error);
+                    else snprintf(status, sizeof(status), "Created %.*s in disks.",
+                                  destination[0], destination + 1);
+                } else if (conversionResult == 1)
+                    strcpy(status, "Cannot convert: WOZ needs 35 complete 16-sector tracks.");
+                else if (conversionResult == 2)
+                    strcpy(status, "Cannot convert: output or temporary file already exists.");
+                else snprintf(status, sizeof(status), "Cannot convert WOZ (Mac error %d).",
+                              conversionError);
+                setText(dialog, 12, status, &config);
+            }
+        }
         if (menuAction == kMenuAbout) {
             if (!about) about = createAbout();
             else SelectWindow((WindowPtr)about);
@@ -1171,7 +1258,9 @@ int main(void)
                             unsigned short next = parser.payload[1] | ((unsigned short)parser.payload[2] << 8);
                             if (parser.length == 3 && parser.payload[0] == 6 && next == directoryNumber + 2) {
                                 awaitingDirectory = false;
-                                setText(dialog, 12, "Directory acknowledged by Apple II.", &config);
+                                setText(dialog, 12,
+                                        transfer.message[0] ? transfer.message :
+                                            "Directory acknowledged by Apple II.", &config);
                             } else if (parser.length == 3 && parser.payload[0] == 0x18) {
                                 awaitingDirectory = false;
                                 setText(dialog, 12, "Directory cancelled by Apple II.", &config);

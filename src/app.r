@@ -28,8 +28,9 @@ resource 'DITL' (128) {
         {242, 20, 254, 254}, StaticText {disabled, "RX: 0 bytes   TX: 0 bytes"};
         /* LNew draws its 15-pixel vertical scroll bar to the right of rView. */
         {46, 20, 200, 345}, StaticText {disabled, ""};
-        {28, 20, 46, 360}, StaticText {disabled, "Disk images in the selected folder:"};
+        {28, 20, 46, 332}, StaticText {disabled, "Disk images in the selected folder:"};
         {0, 0, 0, 0}, StaticText {disabled, ""};
+        {27, 340, 45, 364}, UserItem {enabled};
     }
 };
 
@@ -47,6 +48,8 @@ resource 'MENU' (129) {
     allEnabled, enabled;
     "File";
     {
+        "Convert selected WOZ to DSK...", noIcon, noKey, noMark, plain;
+        "-", noIcon, noKey, noMark, plain;
         "Preferences...", noIcon, ".", noMark, plain;
         "-", noIcon, noKey, noMark, plain;
         "Quit", noIcon, "Q", noMark, plain;
